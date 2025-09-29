@@ -174,12 +174,13 @@ class DataPreprocessor:
         
         # Property size category
         if 'square_feet' in df.columns:
-            df['property_size_category'] = pd.cut(
+            size_categories = pd.cut(
                 df['square_feet'],
                 bins=[0, 1000, 1500, 2500, 10000],
                 labels=['Small', 'Medium', 'Large', 'XLarge'],
                 include_lowest=True
-            ).astype(str)
+            )
+            df['property_size_category'] = size_categories.astype(str)
         
         # Luxury score (combination of high-end features)
         luxury_features = ['has_pool', 'has_fireplace', 'has_ac', 'recently_renovated', 'waterfront']
@@ -192,21 +193,23 @@ class DataPreprocessor:
         
         # Property age category
         if 'property_age' in df.columns:
-            df['age_category'] = pd.cut(
+            age_categories = pd.cut(
                 df['property_age'],
                 bins=[-1, 5, 15, 30, 100],
                 labels=['New', 'Modern', 'Mature', 'Old'],
                 include_lowest=True
-            ).astype(str)
+            )
+            df['age_category'] = age_categories.astype(str)
         
         # Days on market category
         if 'days_on_market' in df.columns:
-            df['market_time_category'] = pd.cut(
+            market_time_categories = pd.cut(
                 df['days_on_market'],
                 bins=[-1, 7, 30, 90, 1000],
                 labels=['Quick', 'Normal', 'Slow', 'Stale'],
                 include_lowest=True
-            ).astype(str)
+            )
+            df['market_time_category'] = market_time_categories.astype(str)
         
         return df
     

@@ -4,11 +4,21 @@ from typing import Dict, List, Optional
 import os
 from datetime import datetime
 
-def format_currency(amount: float) -> str:
+def format_currency(amount) -> str:
     """
     Format a number as currency (CAD)
     """
-    return f"${amount:,.0f}"
+    try:
+        # Handle Series, numpy scalars, and regular numbers
+        if hasattr(amount, 'iloc'):
+            amount = float(amount.iloc[0])
+        elif hasattr(amount, 'item'):
+            amount = float(amount.item())
+        else:
+            amount = float(amount)
+        return f"${amount:,.0f}"
+    except (ValueError, TypeError, IndexError):
+        return "$0"
 
 def format_percentage(value: float) -> str:
     """
