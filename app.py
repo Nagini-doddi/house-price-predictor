@@ -48,7 +48,7 @@ def main():
     st.sidebar.title("Navigation")
     page = st.sidebar.selectbox(
         "Choose a page:",
-        ["Data Collection", "Data Analysis", "Model Training", "Price Prediction", "Market Dashboard"]
+        ["Data Collection", "Data Analysis", "Model Training", "Neighborhood Analysis", "Price Prediction", "Market Dashboard"]
     )
     
     if page == "Data Collection":
@@ -57,6 +57,8 @@ def main():
         data_analysis_page()
     elif page == "Model Training":
         model_training_page()
+    elif page == "Neighborhood Analysis":
+        neighborhood_analysis_page()
     elif page == "Price Prediction":
         prediction_page()
     elif page == "Market Dashboard":
@@ -515,6 +517,208 @@ def dashboard_page():
             
     except Exception as e:
         st.write("Market analysis in progress...")
+
+def neighborhood_analysis_page():
+    st.header("🏘️ Neighborhood-Specific Analysis")
+    st.markdown("Train and analyze neighborhood-specific pricing models for local market insights")
+    
+    if not st.session_state.data_loaded:
+        st.warning("⚠️ Please collect data first from the Data Collection page")
+        return
+    
+    data = st.session_state.real_estate_data
+    
+    if 'neighborhood' not in data.columns:
+        st.error("❌ No neighborhood data available")
+        return
+    
+    # Analysis Settings
+    st.subheader("⚙️ Analysis Settings")
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        min_samples = st.number_input("Minimum samples per neighborhood", min_value=10, max_value=100, value=15)
+    with col2:
+        model_type = st.selectbox("Model Type", ["random_forest", "xgboost", "linear_regression"])
+    with col3:
+        test_size = st.slider("Test Size", min_value=0.1, max_value=0.3, value=0.2, step=0.05)
+    
+    # Train neighborhood models
+    if st.button("🎯 Train Neighborhood Models", type="primary"):
+        with st.spinner("Training neighborhood-specific models..."):
+            try:
+                trainer = ModelTrainer()
+                
+                # First analyze neighborhood factors
+                st.subheader("📊 Neighborhood Characteristics")
+                neighborhood_analysis = trainer.analyze_neighborhood_factors(data)
+                
+                # Display neighborhood statistics
+                neighborhood_stats = []
+                for neighborhood, stats in neighborhood_analysis.items():
+                    neighborhood_stats.append({
+                        'Neighborhood': neighborhood,
+                        'Properties': stats['sample_count'],
+                        'Avg Price': stats['price_stats']['avg_price'],
+                        'Median Price': stats['price_stats']['median_price'],
+                        'Price/SqFt': stats['price_per_sqft'],
+                        'Avg Bedrooms': stats['property_stats'].get('avg_bedrooms', 0),
+                        'Avg SqFt': stats['property_stats'].get('avg_square_feet', 0)
+                    })
+                
+                stats_df = pd.DataFrame(neighborhood_stats).sort_values('Avg Price', ascending=False)
+                st.dataframe(stats_df.style.format({
+                    'Avg Price': '${:,.0f}',
+                    'Median Price': '${:,.0f}',
+                    'Price/SqFt': '${:.2f}',
+                    'Avg Bedrooms': '{:.1f}',
+                    'Avg SqFt': '{:,.0f}'
+                }), use_container_width=True)
+                
+                # Train neighborhood models
+                st.subheader("🤖 Training Neighborhood Models")
+                neighborhood_results = trainer.train_neighborhood_models(
+                    data, 
+                    neighborhood_col='neighborhood',
+                    min_samples=min_samples,
+                    model_name=model_type,
+                    test_size=test_size
+                )
+                
+                if neighborhood_results:
+                    st.success(f"✅ Successfully trained models for {len(neighborhood_results)} neighborhoods!")
+                    
+                    # Store results
+                    st.session_state.neighborhood_models = neighborhood_results
+                    st.session_state.neighborhood_analysis = neighborhood_analysis
+                    
+                    # Compare with general model if available
+                    if st.session_state.trained_models and 'random_forest' in st.session_state.trained_models:
+                        general_r2 = st.session_state.trained_models['random_forest']['metrics']['r2']
+                        comparison_df = trainer.compare_neighborhood_performance(neighborhood_results, general_r2)
+                        
+                        if comparison_df is not None:
+                            st.subheader("📈 Model Performance Comparison")
+                            st.markdown("*Comparing neighborhood-specific models against general model*")
+                            st.dataframe(comparison_df.style.format({
+                                'R² Score': '{:.3f}',
+                                'MAE': '${:,.0f}',
+                                'RMSE': '${:,.0f}',
+                                'Avg Price': '${:,.0f}',
+                                'Price Std': '${:,.0f}',
+                                'vs General Model': '{:+.3f}'
+                            }), use_container_width=True)
+                    
+                    # Visualize performance
+                    st.subheader("📊 Performance Visualization")
+                    
+                    # R² Score comparison
+                    perf_data = []
+                    for neighborhood, result in neighborhood_results.items():
+                        perf_data.append({
+                            'Neighborhood': neighborhood,
+                            'R² Score': result['metrics']['r2'],
+                            'MAE': result['metrics']['mae'],
+                            'Samples': result['metrics']['samples']
+                        })
+                    
+                    perf_df = pd.DataFrame(perf_data).sort_values('R² Score', ascending=False)
+                    
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        fig_r2 = px.bar(
+                            perf_df, 
+                            x='Neighborhood', 
+                            y='R² Score',
+                            title='R² Score by Neighborhood',
+                            color='R² Score',
+                            color_continuous_scale='Viridis'
+                        )
+                        fig_r2.update_layout(xaxis_tickangle=-45)
+                        st.plotly_chart(fig_r2, use_container_width=True)
+                    
+                    with col2:
+                        fig_mae = px.bar(
+                            perf_df, 
+                            x='Neighborhood', 
+                            y='MAE',
+                            title='Mean Absolute Error by Neighborhood',
+                            color='MAE',
+                            color_continuous_scale='Reds_r'
+                        )
+                        fig_mae.update_layout(xaxis_tickangle=-45)
+                        st.plotly_chart(fig_mae, use_container_width=True)
+                    
+                else:
+                    st.warning("⚠️ No neighborhoods had sufficient data for model training")
+                
+            except Exception as e:
+                st.error(f"❌ Error during neighborhood analysis: {str(e)}")
+                import traceback
+                st.code(traceback.format_exc())
+    
+    # Display existing neighborhood models
+    if 'neighborhood_models' in st.session_state and st.session_state.neighborhood_models:
+        st.subheader("🏘️ Neighborhood Insights")
+        
+        # Select neighborhood for detailed view
+        selected_neighborhood = st.selectbox(
+            "Select Neighborhood",
+            list(st.session_state.neighborhood_models.keys())
+        )
+        
+        if selected_neighborhood:
+            result = st.session_state.neighborhood_models[selected_neighborhood]
+            analysis = st.session_state.neighborhood_analysis.get(selected_neighborhood, {})
+            
+            # Display metrics
+            col1, col2, col3, col4 = st.columns(4)
+            
+            with col1:
+                st.metric("R² Score", f"{result['metrics']['r2']:.3f}")
+            with col2:
+                st.metric("MAE", format_currency(result['metrics']['mae']))
+            with col3:
+                st.metric("Avg Price", format_currency(result['price_stats']['mean']))
+            with col4:
+                st.metric("Properties", result['metrics']['samples'])
+            
+            # Feature importance
+            if result.get('feature_importance'):
+                st.subheader("🔑 Key Pricing Factors")
+                feature_imp = result['feature_importance']
+                feature_df = pd.DataFrame({
+                    'Feature': feature_imp.keys(),
+                    'Importance': feature_imp.values()
+                }).sort_values('Importance', ascending=False).head(10)
+                
+                fig_imp = px.bar(
+                    feature_df,
+                    x='Importance',
+                    y='Feature',
+                    orientation='h',
+                    title=f'Top 10 Price Factors in {selected_neighborhood}'
+                )
+                st.plotly_chart(fig_imp, use_container_width=True)
+            
+            # Neighborhood characteristics
+            if analysis:
+                st.subheader("📋 Neighborhood Characteristics")
+                
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    st.write("**Property Features**")
+                    prop_stats = analysis.get('property_stats', {})
+                    for key, value in prop_stats.items():
+                        st.write(f"• {key.replace('avg_', 'Average ').title()}: {value:.1f}")
+                
+                with col2:
+                    st.write("**Feature Prevalence**")
+                    feature_prev = analysis.get('feature_prevalence', {})
+                    for key, value in feature_prev.items():
+                        st.write(f"• {key.replace('_', ' ').title()}: {value:.1f}%")
 
 if __name__ == "__main__":
     main()

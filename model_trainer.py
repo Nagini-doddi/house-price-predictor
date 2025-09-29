@@ -236,3 +236,160 @@ class ModelTrainer:
             'max_score': np.max(scores),
             'scores': scores
         }
+    
+    def train_neighborhood_models(self, data, neighborhood_col='neighborhood', 
+                                  min_samples=15, model_name='random_forest', test_size=0.2, random_state=42):
+        """
+        Train separate models for each neighborhood with sufficient data
+        """
+        try:
+            results = {}
+            
+            # Get unique neighborhoods
+            neighborhoods = data[neighborhood_col].unique()
+            
+            for neighborhood in neighborhoods:
+                # Filter data for this neighborhood
+                neighborhood_data = data[data[neighborhood_col] == neighborhood]
+                
+                # Skip if insufficient samples
+                if len(neighborhood_data) < min_samples:
+                    print(f"⚠️  {neighborhood}: Insufficient data ({len(neighborhood_data)} samples)")
+                    continue
+                
+                print(f"\nTraining model for {neighborhood}...")
+                
+                # Prepare features - exclude non-numeric and identifier columns
+                exclude_cols = ['price', neighborhood_col, 'property_id', 'date_listed', 'status', 'property_type']
+                X = neighborhood_data.drop(exclude_cols, axis=1, errors='ignore')
+                y = neighborhood_data['price']
+                
+                # Split data
+                X_train, X_test, y_train, y_test = train_test_split(
+                    X, y, test_size=test_size, random_state=random_state
+                )
+                
+                # Train model
+                model = self._get_model(model_name, random_state)
+                model.fit(X_train, y_train)
+                
+                # Evaluate
+                y_pred = model.predict(X_test)
+                mae = mean_absolute_error(y_test, y_pred)
+                rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+                r2 = r2_score(y_test, y_pred)
+                
+                # Get feature importance
+                feature_importance = None
+                if hasattr(model, 'feature_importances_'):
+                    feature_importance = dict(zip(X.columns, model.feature_importances_))
+                
+                # Store results
+                results[neighborhood] = {
+                    'model': model,
+                    'metrics': {
+                        'mae': mae,
+                        'rmse': rmse,
+                        'r2': r2,
+                        'samples': len(neighborhood_data),
+                        'train_samples': len(X_train),
+                        'test_samples': len(X_test)
+                    },
+                    'feature_importance': feature_importance,
+                    'price_stats': {
+                        'mean': neighborhood_data['price'].mean(),
+                        'median': neighborhood_data['price'].median(),
+                        'std': neighborhood_data['price'].std(),
+                        'min': neighborhood_data['price'].min(),
+                        'max': neighborhood_data['price'].max()
+                    }
+                }
+                
+                print(f"✅ {neighborhood}: R² = {r2:.3f}, MAE = ${mae:,.0f}, Samples = {len(neighborhood_data)}")
+            
+            return results
+            
+        except Exception as e:
+            print(f"Error in train_neighborhood_models: {e}")
+            return {}
+    
+    def analyze_neighborhood_factors(self, data, neighborhood_col='neighborhood'):
+        """
+        Analyze pricing factors and characteristics by neighborhood
+        """
+        try:
+            analysis = {}
+            
+            neighborhoods = data[neighborhood_col].unique()
+            
+            for neighborhood in neighborhoods:
+                neighborhood_data = data[data[neighborhood_col] == neighborhood]
+                
+                # Price statistics
+                price_stats = {
+                    'avg_price': neighborhood_data['price'].mean(),
+                    'median_price': neighborhood_data['price'].median(),
+                    'price_std': neighborhood_data['price'].std(),
+                    'price_range': neighborhood_data['price'].max() - neighborhood_data['price'].min()
+                }
+                
+                # Property characteristics
+                property_stats = {}
+                for col in ['bedrooms', 'bathrooms', 'square_feet', 'property_age', 'garage_spaces']:
+                    if col in neighborhood_data.columns:
+                        property_stats[f'avg_{col}'] = neighborhood_data[col].mean()
+                
+                # Feature prevalence
+                feature_prevalence = {}
+                for col in ['has_basement', 'has_pool', 'has_fireplace', 'has_ac', 'waterfront', 'recently_renovated']:
+                    if col in neighborhood_data.columns:
+                        feature_prevalence[col] = neighborhood_data[col].mean() * 100  # Percentage
+                
+                # Property type distribution
+                property_type_dist = {}
+                if 'property_type' in neighborhood_data.columns:
+                    property_type_dist = neighborhood_data['property_type'].value_counts().to_dict()
+                
+                analysis[neighborhood] = {
+                    'sample_count': len(neighborhood_data),
+                    'price_stats': price_stats,
+                    'property_stats': property_stats,
+                    'feature_prevalence': feature_prevalence,
+                    'property_type_dist': property_type_dist,
+                    'price_per_sqft': price_stats['avg_price'] / property_stats.get('avg_square_feet', 1)
+                }
+            
+            return analysis
+            
+        except Exception as e:
+            print(f"Error in analyze_neighborhood_factors: {e}")
+            return {}
+    
+    def compare_neighborhood_performance(self, neighborhood_results, general_model_r2):
+        """
+        Compare neighborhood-specific models against general model
+        """
+        try:
+            comparison = []
+            
+            for neighborhood, result in neighborhood_results.items():
+                metrics = result['metrics']
+                price_stats = result['price_stats']
+                
+                comparison.append({
+                    'Neighborhood': neighborhood,
+                    'Samples': metrics['samples'],
+                    'R² Score': metrics['r2'],
+                    'MAE': metrics['mae'],
+                    'RMSE': metrics['rmse'],
+                    'Avg Price': price_stats['mean'],
+                    'Price Std': price_stats['std'],
+                    'vs General Model': metrics['r2'] - general_model_r2
+                })
+            
+            df = pd.DataFrame(comparison).sort_values('R² Score', ascending=False)
+            return df
+            
+        except Exception as e:
+            print(f"Error in compare_neighborhood_performance: {e}")
+            return None
