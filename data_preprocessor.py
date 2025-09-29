@@ -1,6 +1,6 @@
 import pandas as pd
 import numpy as np
-from sklearn.preprocessing import StandardScaler, LabelEncoder, OneHotEncoder
+from sklearn.preprocessing import StandardScaler, LabelEncoder, OneHotEncoder, FunctionTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
@@ -117,14 +117,20 @@ class DataPreprocessor:
             if self.feature_names is None:
                 raise ValueError("Preprocessor not fitted. Please train models first.")
             
-            # Create feature matrix with all required columns
+            # Add default values for columns not provided in single prediction
+            if 'days_on_market' not in df.columns:
+                df['days_on_market'] = 30  # Default to 30 days
+            if 'status' not in df.columns:
+                df['status'] = 'Active'  # Default to Active status
+            
+            # Create feature matrix with all required columns (must match training features)
             numeric_features = [
                 'bedrooms', 'bathrooms', 'square_feet', 'property_age',
-                'garage_spaces', 'lot_size', 'total_rooms', 'luxury_score'
+                'garage_spaces', 'lot_size', 'days_on_market', 'total_rooms', 'luxury_score'
             ]
             
             categorical_features = [
-                'neighborhood', 'property_type', 'property_size_category'
+                'neighborhood', 'property_type', 'status', 'property_size_category'
             ]
             
             boolean_features = [
@@ -229,10 +235,11 @@ class DataPreprocessor:
             ('onehot', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
         ])
         
-        # Boolean transformer (treat as numeric)
+        # Boolean transformer (convert to float to handle NaN, impute, then to int)
         boolean_transformer = Pipeline(steps=[
-            ('imputer', SimpleImputer(strategy='constant', fill_value=False)),
-            ('convert', 'passthrough')  # Keep as is, will be converted to int
+            ('to_float', FunctionTransformer(lambda x: x.astype(float), validate=False)),
+            ('imputer', SimpleImputer(strategy='constant', fill_value=0)),
+            ('to_int', FunctionTransformer(lambda x: x.astype(int), validate=False))
         ])
         
         # Combine transformers

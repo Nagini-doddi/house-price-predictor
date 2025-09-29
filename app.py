@@ -222,6 +222,7 @@ def model_training_page():
                 
                 st.session_state.trained_models = results
                 st.session_state.models_trained = True
+                st.session_state.preprocessor = preprocessor  # Save fitted preprocessor
                 
                 st.success("✅ Models trained successfully!")
                 
@@ -311,8 +312,12 @@ def prediction_page():
     
     if st.button("💡 Predict Price", type="primary"):
         try:
-            # Prepare input features
-            preprocessor = DataPreprocessor()
+            # Use the fitted preprocessor from session state
+            if 'preprocessor' not in st.session_state:
+                st.error("❌ Please train models first to create a preprocessor.")
+                return
+            
+            preprocessor = st.session_state.preprocessor
             input_features = preprocessor.prepare_single_prediction({
                 'bedrooms': bedrooms,
                 'bathrooms': bathrooms,
