@@ -11,6 +11,7 @@ from data_preprocessor import DataPreprocessor
 from model_trainer import ModelTrainer
 from visualization import VisualizationManager
 from utils import format_currency, calculate_metrics
+from database import DatabaseManager
 
 # Page configuration
 st.set_page_config(
@@ -19,6 +20,15 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# Initialize database
+if 'db_manager' not in st.session_state:
+    try:
+        st.session_state.db_manager = DatabaseManager()
+        st.session_state.db_manager.init_db()
+    except Exception as e:
+        st.session_state.db_manager = None
+        print(f"Database initialization failed: {e}")
 
 # Initialize session state
 if 'data_loaded' not in st.session_state:
@@ -84,6 +94,15 @@ def data_collection_page():
                 if data is not None and len(data) > 0:
                     st.session_state.real_estate_data = data
                     st.session_state.data_loaded = True
+                    
+                    # Save to database
+                    if st.session_state.db_manager:
+                        try:
+                            collection_id = st.session_state.db_manager.save_data_collection(data, "Brampton Sample")
+                            st.session_state.collection_id = collection_id
+                        except Exception as e:
+                            print(f"Error saving to database: {e}")
+                    
                     st.success(f"✅ Successfully collected {len(data)} property records!")
                     
                     # Display basic statistics
@@ -224,6 +243,21 @@ def model_training_page():
                 st.session_state.models_trained = True
                 st.session_state.preprocessor = preprocessor  # Save fitted preprocessor
                 
+                # Save trained models to database
+                if st.session_state.db_manager:
+                    try:
+                        training_params = {
+                            'test_size': test_size,
+                            'cv_folds': cv_folds,
+                            'random_state': random_state
+                        }
+                        for model_name, model_info in results.items():
+                            st.session_state.db_manager.save_trained_model(
+                                model_name, model_info, training_params
+                            )
+                    except Exception as e:
+                        print(f"Error saving models to database: {e}")
+                
                 st.success("✅ Models trained successfully!")
                 
                 # Display results
@@ -347,6 +381,29 @@ def prediction_page():
                     st.error(f"Error with {model_name}: {str(e)}")
             
             if predictions:
+                # Calculate ensemble prediction
+                ensemble_price = np.mean(list(predictions.values()))
+                
+                # Save predictions to database
+                if st.session_state.db_manager:
+                    try:
+                        input_data_dict = {
+                            'bedrooms': bedrooms,
+                            'bathrooms': bathrooms,
+                            'square_feet': square_feet,
+                            'property_age': property_age,
+                            'garage_spaces': garage_spaces,
+                            'lot_size': lot_size,
+                            'neighborhood': neighborhood,
+                            'property_type': property_type
+                        }
+                        for model_name, price in predictions.items():
+                            st.session_state.db_manager.save_prediction(
+                                model_name, price, input_data_dict, ensemble_price
+                            )
+                    except Exception as e:
+                        print(f"Error saving predictions to database: {e}")
+                
                 # Display predictions
                 col1, col2, col3 = st.columns(3)
                 colors = ['success', 'info', 'warning']
@@ -357,9 +414,6 @@ def prediction_page():
                             label=model_name.replace('_', ' ').title(),
                             value=format_currency(price)
                         )
-                
-                # Calculate ensemble prediction
-                ensemble_price = np.mean(list(predictions.values()))
                 st.metric(
                     label="🎯 Ensemble Average",
                     value=format_currency(ensemble_price),
