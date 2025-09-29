@@ -1,0 +1,238 @@
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+import xgboost as xgb
+import warnings
+
+warnings.filterwarnings('ignore')
+
+class ModelTrainer:
+    """
+    Handles training and evaluation of multiple machine learning models
+    """
+    
+    def __init__(self):
+        self.models = {}
+        self.results = {}
+    
+    def train_models(self, X, y, models=['linear_regression', 'random_forest', 'xgboost'], 
+                    test_size=0.2, cv_folds=5, random_state=42):
+        """
+        Train multiple models and return results
+        """
+        try:
+            # Split data
+            X_train, X_test, y_train, y_test = train_test_split(
+                X, y, test_size=test_size, random_state=random_state
+            )
+            
+            results = {}
+            
+            for model_name in models:
+                print(f"Training {model_name}...")
+                
+                # Initialize model
+                model = self._get_model(model_name, random_state)
+                
+                if model is None:
+                    continue
+                
+                try:
+                    # Train model
+                    model.fit(X_train, y_train)
+                    
+                    # Make predictions
+                    y_pred = model.predict(X_test)
+                    
+                    # Calculate metrics
+                    mae = mean_absolute_error(y_test, y_pred)
+                    rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+                    r2 = r2_score(y_test, y_pred)
+                    
+                    # Cross-validation score
+                    cv_scores = cross_val_score(model, X_train, y_train, cv=cv_folds, scoring='r2')
+                    cv_score = cv_scores.mean()
+                    
+                    # Feature importance (for tree-based models)
+                    feature_importance = None
+                    if hasattr(model, 'feature_importances_'):
+                        feature_importance = model.feature_importances_
+                    elif hasattr(model, 'coef_'):
+                        feature_importance = np.abs(model.coef_)
+                    
+                    # Store results
+                    results[model_name] = {
+                        'model': model,
+                        'metrics': {
+                            'mae': mae,
+                            'rmse': rmse,
+                            'r2': r2,
+                            'cv_score': cv_score,
+                            'cv_std': cv_scores.std()
+                        },
+                        'predictions': {
+                            'y_test': y_test,
+                            'y_pred': y_pred
+                        },
+                        'feature_importance': feature_importance,
+                        'feature_names': self._get_feature_names(X.shape[1])
+                    }
+                    
+                    print(f"✅ {model_name} trained successfully")
+                    print(f"   R² Score: {r2:.3f}")
+                    print(f"   MAE: ${mae:,.0f}")
+                    print(f"   RMSE: ${rmse:,.0f}")
+                    
+                except Exception as e:
+                    print(f"❌ Error training {model_name}: {e}")
+                    continue
+            
+            return results
+            
+        except Exception as e:
+            print(f"Error in train_models: {e}")
+            return {}
+    
+    def _get_model(self, model_name: str, random_state: int = 42):
+        """
+        Get model instance by name
+        """
+        if model_name == 'linear_regression':
+            return LinearRegression()
+        
+        elif model_name == 'random_forest':
+            return RandomForestRegressor(
+                n_estimators=100,
+                max_depth=15,
+                min_samples_split=5,
+                min_samples_leaf=2,
+                random_state=random_state,
+                n_jobs=-1
+            )
+        
+        elif model_name == 'xgboost':
+            return xgb.XGBRegressor(
+                n_estimators=100,
+                max_depth=6,
+                learning_rate=0.1,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                random_state=random_state,
+                n_jobs=-1
+            )
+        
+        else:
+            print(f"Unknown model: {model_name}")
+            return None
+    
+    def _get_feature_names(self, n_features: int):
+        """
+        Generate generic feature names
+        """
+        return [f"feature_{i}" for i in range(n_features)]
+    
+    def compare_models(self, results: dict):
+        """
+        Compare model performance
+        """
+        if not results:
+            return None
+        
+        comparison_data = []
+        
+        for model_name, model_info in results.items():
+            metrics = model_info['metrics']
+            comparison_data.append({
+                'Model': model_name.replace('_', ' ').title(),
+                'R² Score': metrics['r2'],
+                'MAE': metrics['mae'],
+                'RMSE': metrics['rmse'],
+                'CV Score': metrics['cv_score'],
+                'CV Std': metrics['cv_std']
+            })
+        
+        return pd.DataFrame(comparison_data).sort_values('R² Score', ascending=False)
+    
+    def get_best_model(self, results: dict):
+        """
+        Get the best performing model based on R² score
+        """
+        if not results:
+            return None, None
+        
+        best_score = -np.inf
+        best_model_name = None
+        best_model = None
+        
+        for model_name, model_info in results.items():
+            r2_score = model_info['metrics']['r2']
+            if r2_score > best_score:
+                best_score = r2_score
+                best_model_name = model_name
+                best_model = model_info['model']
+        
+        return best_model_name, best_model
+    
+    def predict_with_confidence(self, model, X, model_name: str):
+        """
+        Make predictions with confidence intervals (for applicable models)
+        """
+        predictions = model.predict(X)
+        
+        # For Random Forest, we can calculate prediction intervals
+        if model_name == 'random_forest' and hasattr(model, 'estimators_'):
+            # Get predictions from all trees
+            tree_predictions = np.array([tree.predict(X) for tree in model.estimators_])
+            
+            # Calculate confidence intervals
+            predictions_std = np.std(tree_predictions, axis=0)
+            lower_bound = predictions - 1.96 * predictions_std
+            upper_bound = predictions + 1.96 * predictions_std
+            
+            return {
+                'predictions': predictions,
+                'lower_bound': lower_bound,
+                'upper_bound': upper_bound,
+                'std': predictions_std
+            }
+        
+        else:
+            # For other models, return predictions only
+            return {
+                'predictions': predictions,
+                'lower_bound': None,
+                'upper_bound': None,
+                'std': None
+            }
+    
+    def evaluate_model_stability(self, X, y, model_name: str, n_iterations: int = 10):
+        """
+        Evaluate model stability through multiple train/test splits
+        """
+        scores = []
+        
+        for i in range(n_iterations):
+            # Create different train/test splits
+            X_train, X_test, y_train, y_test = train_test_split(
+                X, y, test_size=0.2, random_state=i
+            )
+            
+            # Train model
+            model = self._get_model(model_name, random_state=i)
+            model.fit(X_train, y_train)
+            
+            # Evaluate
+            y_pred = model.predict(X_test)
+            r2 = r2_score(y_test, y_pred)
+            scores.append(r2)
+        
+        return {
+            'mean_score': np.mean(scores),
+            'std_score': np.std(scores),
+            'min_score': np.min(scores),
+            'max_score': np.max(scores),
+            'scores': scores
+        }

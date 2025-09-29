@@ -1,0 +1,461 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+from datetime import datetime, timedelta
+import os
+
+from data_collector import BramptonRealEstateCollector
+from data_preprocessor import DataPreprocessor
+from model_trainer import ModelTrainer
+from visualization import VisualizationManager
+from utils import format_currency, calculate_metrics
+
+# Page configuration
+st.set_page_config(
+    page_title="Brampton House Price Predictor",
+    page_icon="🏠",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# Initialize session state
+if 'data_loaded' not in st.session_state:
+    st.session_state.data_loaded = False
+if 'models_trained' not in st.session_state:
+    st.session_state.models_trained = False
+if 'real_estate_data' not in st.session_state:
+    st.session_state.real_estate_data = None
+if 'trained_models' not in st.session_state:
+    st.session_state.trained_models = {}
+
+def main():
+    st.title("🏠 Brampton House Price Predictor")
+    st.markdown("AI/ML Real Estate Price Prediction with Real-time Brampton Data")
+    
+    # Sidebar for navigation
+    st.sidebar.title("Navigation")
+    page = st.sidebar.selectbox(
+        "Choose a page:",
+        ["Data Collection", "Data Analysis", "Model Training", "Price Prediction", "Market Dashboard"]
+    )
+    
+    if page == "Data Collection":
+        data_collection_page()
+    elif page == "Data Analysis":
+        data_analysis_page()
+    elif page == "Model Training":
+        model_training_page()
+    elif page == "Price Prediction":
+        prediction_page()
+    elif page == "Market Dashboard":
+        dashboard_page()
+
+def data_collection_page():
+    st.header("📊 Real Estate Data Collection")
+    st.markdown("Collect real-time house pricing data from Brampton, Ontario")
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("Data Sources")
+        st.write("• MLS Listings")
+        st.write("• Public Housing APIs")
+        st.write("• Real Estate Websites")
+        st.write("• Government Housing Data")
+    
+    with col2:
+        st.subheader("Collection Settings")
+        max_listings = st.number_input("Maximum listings to collect", min_value=50, max_value=1000, value=200)
+        include_sold = st.checkbox("Include recently sold properties", value=True)
+        data_age_days = st.number_input("Data age limit (days)", min_value=1, max_value=365, value=90)
+    
+    if st.button("🔄 Collect Fresh Data", type="primary"):
+        with st.spinner("Collecting real estate data from Brampton..."):
+            try:
+                collector = BramptonRealEstateCollector()
+                data = collector.collect_data(
+                    max_listings=max_listings,
+                    include_sold=include_sold,
+                    max_age_days=data_age_days
+                )
+                
+                if data is not None and len(data) > 0:
+                    st.session_state.real_estate_data = data
+                    st.session_state.data_loaded = True
+                    st.success(f"✅ Successfully collected {len(data)} property records!")
+                    
+                    # Display basic statistics
+                    st.subheader("📈 Collection Summary")
+                    col1, col2, col3, col4 = st.columns(4)
+                    
+                    with col1:
+                        st.metric("Total Properties", len(data))
+                    with col2:
+                        avg_price = data['price'].mean()
+                        st.metric("Average Price", format_currency(avg_price))
+                    with col3:
+                        median_price = data['price'].median()
+                        st.metric("Median Price", format_currency(median_price))
+                    with col4:
+                        unique_neighborhoods = data['neighborhood'].nunique() if 'neighborhood' in data.columns else 0
+                        st.metric("Neighborhoods", unique_neighborhoods)
+                    
+                    # Show sample data
+                    st.subheader("📋 Sample Data")
+                    st.dataframe(data.head(10))
+                    
+                else:
+                    st.error("❌ No data collected. Please check your internet connection and try again.")
+                    
+            except Exception as e:
+                st.error(f"❌ Error collecting data: {str(e)}")
+                st.info("This might be due to API rate limits or website restrictions. Please try again later.")
+
+def data_analysis_page():
+    st.header("📈 Data Analysis & Visualization")
+    
+    if not st.session_state.data_loaded or st.session_state.real_estate_data is None:
+        st.warning("⚠️ Please collect data first from the Data Collection page.")
+        return
+    
+    data = st.session_state.real_estate_data
+    viz_manager = VisualizationManager()
+    
+    # Data overview
+    st.subheader("🔍 Dataset Overview")
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        st.metric("Total Records", len(data))
+    with col2:
+        st.metric("Features", len(data.columns))
+    with col3:
+        missing_pct = (data.isnull().sum().sum() / (len(data) * len(data.columns))) * 100
+        st.metric("Missing Data %", f"{missing_pct:.1f}%")
+    
+    # Price distribution
+    st.subheader("💰 Price Distribution")
+    fig_price_dist = viz_manager.create_price_distribution(data)
+    st.plotly_chart(fig_price_dist, use_container_width=True)
+    
+    # Feature analysis
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("🏠 Property Type Distribution")
+        if 'property_type' in data.columns:
+            fig_property_type = viz_manager.create_property_type_distribution(data)
+            st.plotly_chart(fig_property_type, use_container_width=True)
+    
+    with col2:
+        st.subheader("📍 Neighborhood Analysis")
+        if 'neighborhood' in data.columns:
+            fig_neighborhood = viz_manager.create_neighborhood_analysis(data)
+            st.plotly_chart(fig_neighborhood, use_container_width=True)
+    
+    # Correlation analysis
+    st.subheader("🔗 Feature Correlation Analysis")
+    numeric_columns = data.select_dtypes(include=[np.number]).columns
+    if len(numeric_columns) > 1:
+        fig_correlation = viz_manager.create_correlation_heatmap(data)
+        st.plotly_chart(fig_correlation, use_container_width=True)
+
+def model_training_page():
+    st.header("🤖 Machine Learning Model Training")
+    
+    if not st.session_state.data_loaded or st.session_state.real_estate_data is None:
+        st.warning("⚠️ Please collect data first from the Data Collection page.")
+        return
+    
+    data = st.session_state.real_estate_data
+    
+    st.subheader("⚙️ Training Configuration")
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.write("**Model Selection:**")
+        train_linear = st.checkbox("Linear Regression", value=True)
+        train_rf = st.checkbox("Random Forest", value=True)
+        train_xgb = st.checkbox("XGBoost", value=True)
+    
+    with col2:
+        st.write("**Training Parameters:**")
+        test_size = st.slider("Test set size", 0.1, 0.4, 0.2)
+        cv_folds = st.number_input("Cross-validation folds", 3, 10, 5)
+        random_state = st.number_input("Random state", 0, 100, 42)
+    
+    if st.button("🚀 Train Models", type="primary"):
+        with st.spinner("Training machine learning models..."):
+            try:
+                # Preprocess data
+                preprocessor = DataPreprocessor()
+                X, y = preprocessor.prepare_features(data)
+                
+                if X is None or y is None:
+                    st.error("❌ Failed to prepare features. Please check your data.")
+                    return
+                
+                # Train models
+                trainer = ModelTrainer()
+                models_to_train = []
+                
+                if train_linear:
+                    models_to_train.append('linear_regression')
+                if train_rf:
+                    models_to_train.append('random_forest')
+                if train_xgb:
+                    models_to_train.append('xgboost')
+                
+                if not models_to_train:
+                    st.error("❌ Please select at least one model to train.")
+                    return
+                
+                results = trainer.train_models(
+                    X, y, 
+                    models=models_to_train,
+                    test_size=test_size,
+                    cv_folds=cv_folds,
+                    random_state=random_state
+                )
+                
+                st.session_state.trained_models = results
+                st.session_state.models_trained = True
+                
+                st.success("✅ Models trained successfully!")
+                
+                # Display results
+                st.subheader("📊 Model Performance Comparison")
+                
+                # Create performance comparison table
+                performance_data = []
+                for model_name, model_info in results.items():
+                    metrics = model_info['metrics']
+                    performance_data.append({
+                        'Model': model_name.replace('_', ' ').title(),
+                        'MAE': f"{metrics['mae']:.2f}",
+                        'RMSE': f"{metrics['rmse']:.2f}",
+                        'R²': f"{metrics['r2']:.3f}",
+                        'CV Score': f"{metrics['cv_score']:.3f}"
+                    })
+                
+                performance_df = pd.DataFrame(performance_data)
+                st.dataframe(performance_df)
+                
+                # Visualize model performance
+                viz_manager = VisualizationManager()
+                fig_performance = viz_manager.create_model_comparison(results)
+                st.plotly_chart(fig_performance, use_container_width=True)
+                
+                # Feature importance for tree-based models
+                for model_name, model_info in results.items():
+                    if 'feature_importance' in model_info and model_info['feature_importance'] is not None:
+                        st.subheader(f"🎯 Feature Importance - {model_name.replace('_', ' ').title()}")
+                        fig_importance = viz_manager.create_feature_importance(
+                            model_info['feature_importance'], 
+                            model_info['feature_names']
+                        )
+                        st.plotly_chart(fig_importance, use_container_width=True)
+                
+            except Exception as e:
+                st.error(f"❌ Error training models: {str(e)}")
+
+def prediction_page():
+    st.header("🎯 House Price Prediction")
+    
+    if not st.session_state.models_trained or not st.session_state.trained_models:
+        st.warning("⚠️ Please train models first from the Model Training page.")
+        return
+    
+    st.subheader("🏠 Enter Property Details")
+    
+    # Input form
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        bedrooms = st.number_input("Bedrooms", min_value=1, max_value=10, value=3)
+        bathrooms = st.number_input("Bathrooms", min_value=1.0, max_value=10.0, value=2.0, step=0.5)
+        square_feet = st.number_input("Square Feet", min_value=500, max_value=10000, value=1500)
+    
+    with col2:
+        property_age = st.number_input("Property Age (years)", min_value=0, max_value=100, value=10)
+        garage_spaces = st.number_input("Garage Spaces", min_value=0, max_value=5, value=1)
+        lot_size = st.number_input("Lot Size (sq ft)", min_value=1000, max_value=50000, value=5000)
+    
+    with col3:
+        # These would be populated based on actual data
+        neighborhood = st.selectbox("Neighborhood", [
+            "Downtown Brampton", "Bramalea", "Heart Lake", "Springdale", 
+            "Queen Street Corridor", "Northwood Park", "Fletcher's Creek"
+        ])
+        property_type = st.selectbox("Property Type", [
+            "Detached", "Semi-Detached", "Townhouse", "Condo"
+        ])
+    
+    # Additional features
+    st.subheader("🔧 Additional Features")
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        has_basement = st.checkbox("Finished Basement")
+        has_pool = st.checkbox("Swimming Pool")
+    
+    with col2:
+        has_fireplace = st.checkbox("Fireplace")
+        has_ac = st.checkbox("Central Air Conditioning")
+    
+    with col3:
+        recently_renovated = st.checkbox("Recently Renovated")
+        waterfront = st.checkbox("Waterfront Property")
+    
+    if st.button("💡 Predict Price", type="primary"):
+        try:
+            # Prepare input features
+            preprocessor = DataPreprocessor()
+            input_features = preprocessor.prepare_single_prediction({
+                'bedrooms': bedrooms,
+                'bathrooms': bathrooms,
+                'square_feet': square_feet,
+                'property_age': property_age,
+                'garage_spaces': garage_spaces,
+                'lot_size': lot_size,
+                'neighborhood': neighborhood,
+                'property_type': property_type,
+                'has_basement': has_basement,
+                'has_pool': has_pool,
+                'has_fireplace': has_fireplace,
+                'has_ac': has_ac,
+                'recently_renovated': recently_renovated,
+                'waterfront': waterfront
+            })
+            
+            st.subheader("🎯 Price Predictions")
+            
+            predictions = {}
+            for model_name, model_info in st.session_state.trained_models.items():
+                try:
+                    model = model_info['model']
+                    prediction = model.predict(input_features)[0]
+                    predictions[model_name] = prediction
+                except Exception as e:
+                    st.error(f"Error with {model_name}: {str(e)}")
+            
+            if predictions:
+                # Display predictions
+                col1, col2, col3 = st.columns(3)
+                colors = ['success', 'info', 'warning']
+                
+                for i, (model_name, price) in enumerate(predictions.items()):
+                    with [col1, col2, col3][i % 3]:
+                        st.metric(
+                            label=model_name.replace('_', ' ').title(),
+                            value=format_currency(price)
+                        )
+                
+                # Calculate ensemble prediction
+                ensemble_price = np.mean(list(predictions.values()))
+                st.metric(
+                    label="🎯 Ensemble Average",
+                    value=format_currency(ensemble_price),
+                    delta=None
+                )
+                
+                # Price range estimation
+                min_price = min(predictions.values())
+                max_price = max(predictions.values())
+                st.info(f"💰 **Price Range:** {format_currency(min_price)} - {format_currency(max_price)}")
+                
+                # Confidence metrics
+                price_std = np.std(list(predictions.values()))
+                confidence = max(0, 100 - (price_std / ensemble_price * 100))
+                st.metric("🎯 Prediction Confidence", f"{confidence:.1f}%")
+                
+        except Exception as e:
+            st.error(f"❌ Error making prediction: {str(e)}")
+
+def dashboard_page():
+    st.header("📊 Brampton Real Estate Market Dashboard")
+    
+    if not st.session_state.data_loaded or st.session_state.real_estate_data is None:
+        st.warning("⚠️ Please collect data first from the Data Collection page.")
+        return
+    
+    data = st.session_state.real_estate_data
+    viz_manager = VisualizationManager()
+    
+    # Market overview
+    st.subheader("🏘️ Market Overview")
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        avg_price = data['price'].mean()
+        st.metric("Average Price", format_currency(avg_price))
+    
+    with col2:
+        median_price = data['price'].median()
+        st.metric("Median Price", format_currency(median_price))
+    
+    with col3:
+        total_listings = len(data)
+        st.metric("Total Listings", total_listings)
+    
+    with col4:
+        if 'days_on_market' in data.columns:
+            avg_dom = data['days_on_market'].mean()
+            st.metric("Avg Days on Market", f"{avg_dom:.0f}")
+        else:
+            st.metric("Price/SqFt", format_currency(avg_price / data['square_feet'].mean()) if 'square_feet' in data.columns else "N/A")
+    
+    # Price trends
+    st.subheader("📈 Price Trends")
+    if 'date_listed' in data.columns:
+        fig_trends = viz_manager.create_price_trends(data)
+        st.plotly_chart(fig_trends, use_container_width=True)
+    
+    # Neighborhood comparison
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("🗺️ Price by Neighborhood")
+        if 'neighborhood' in data.columns:
+            fig_neighborhood_prices = viz_manager.create_neighborhood_price_comparison(data)
+            st.plotly_chart(fig_neighborhood_prices, use_container_width=True)
+    
+    with col2:
+        st.subheader("🏠 Property Size Distribution")
+        if 'square_feet' in data.columns:
+            fig_size_dist = viz_manager.create_size_distribution(data)
+            st.plotly_chart(fig_size_dist, use_container_width=True)
+    
+    # Market insights
+    st.subheader("💡 Market Insights")
+    
+    try:
+        insights = []
+        
+        # Price insights
+        if 'price' in data.columns:
+            price_q1 = data['price'].quantile(0.25)
+            price_q3 = data['price'].quantile(0.75)
+            insights.append(f"• 50% of properties are priced between {format_currency(price_q1)} and {format_currency(price_q3)}")
+        
+        # Size insights
+        if 'square_feet' in data.columns:
+            avg_sqft = data['square_feet'].mean()
+            insights.append(f"• Average home size is {avg_sqft:.0f} square feet")
+        
+        # Property type insights
+        if 'property_type' in data.columns:
+            most_common_type = data['property_type'].mode()[0]
+            type_pct = (data['property_type'] == most_common_type).mean() * 100
+            insights.append(f"• {most_common_type} properties make up {type_pct:.1f}% of listings")
+        
+        for insight in insights:
+            st.write(insight)
+            
+    except Exception as e:
+        st.write("Market analysis in progress...")
+
+if __name__ == "__main__":
+    main()
