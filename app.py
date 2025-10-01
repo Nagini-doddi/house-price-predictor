@@ -87,6 +87,16 @@ def main():
     elif page == "Market Dashboard":
         dashboard_page()
 
+@st.cache_data(ttl=3600, show_spinner="Loading cached data...")
+def fetch_real_estate_data(city: str, max_listings: int, include_sold: bool, max_age_days: int):
+    """Cached data collection function"""
+    collector = BramptonRealEstateCollector(city=city)
+    return collector.collect_data(
+        max_listings=max_listings,
+        include_sold=include_sold,
+        max_age_days=max_age_days
+    )
+
 def data_collection_page():
     selected_city = st.session_state.selected_city
     st.header("📊 Real Estate Data Collection")
@@ -107,15 +117,20 @@ def data_collection_page():
         include_sold = st.checkbox("Include recently sold properties", value=True)
         data_age_days = st.number_input("Data age limit (days)", min_value=1, max_value=365, value=90)
     
-    if st.button("🔄 Collect Fresh Data", type="primary"):
+    # Add cache control
+    col_a, col_b = st.columns([3, 1])
+    with col_a:
+        collect_button = st.button("🔄 Collect Fresh Data", type="primary")
+    with col_b:
+        if st.button("🗑️ Clear Cache"):
+            fetch_real_estate_data.clear()
+            st.success("Cache cleared!")
+    
+    if collect_button:
         with st.spinner(f"Collecting real estate data from {selected_city}..."):
             try:
-                collector = BramptonRealEstateCollector(city=selected_city)
-                data = collector.collect_data(
-                    max_listings=max_listings,
-                    include_sold=include_sold,
-                    max_age_days=data_age_days
-                )
+                # Use cached function
+                data = fetch_real_estate_data(selected_city, max_listings, include_sold, data_age_days)
                 
                 if data is not None and len(data) > 0:
                     st.session_state.real_estate_data = data
