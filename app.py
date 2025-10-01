@@ -71,7 +71,7 @@ def main():
     st.sidebar.title("Navigation")
     page = st.sidebar.selectbox(
         "Choose a page:",
-        ["Data Collection", "Data Analysis", "Model Training", "Neighborhood Analysis", "Price Prediction", "Market Dashboard"]
+        ["Data Collection", "Data Analysis", "Model Training", "Neighborhood Analysis", "Price Prediction", "Market Dashboard", "Session History"]
     )
     
     if page == "Data Collection":
@@ -86,6 +86,8 @@ def main():
         prediction_page()
     elif page == "Market Dashboard":
         dashboard_page()
+    elif page == "Session History":
+        session_history_page()
 
 @st.cache_data(ttl=3600, show_spinner="Loading cached data...")
 def fetch_real_estate_data(city: str, max_listings: int, include_sold: bool, max_age_days: int):
@@ -117,11 +119,13 @@ def data_collection_page():
         include_sold = st.checkbox("Include recently sold properties", value=True)
         data_age_days = st.number_input("Data age limit (days)", min_value=1, max_value=365, value=90)
     
-    # Add cache control
-    col_a, col_b = st.columns([3, 1])
+    # Add cache control with bypass option
+    col_a, col_b, col_c = st.columns([2, 1, 1])
     with col_a:
-        collect_button = st.button("🔄 Collect Fresh Data", type="primary")
+        collect_button = st.button("🔄 Collect Data", type="primary")
     with col_b:
+        bypass_cache = st.checkbox("Bypass cache", help="Force fresh data collection")
+    with col_c:
         if st.button("🗑️ Clear Cache"):
             fetch_real_estate_data.clear()
             st.success("Cache cleared!")
@@ -129,6 +133,10 @@ def data_collection_page():
     if collect_button:
         with st.spinner(f"Collecting real estate data from {selected_city}..."):
             try:
+                # Clear cache if bypass is enabled
+                if bypass_cache:
+                    fetch_real_estate_data.clear()
+                
                 # Use cached function
                 data = fetch_real_estate_data(selected_city, max_listings, include_sold, data_age_days)
                 
@@ -760,6 +768,128 @@ def neighborhood_analysis_page():
                     feature_prev = analysis.get('feature_prevalence', {})
                     for key, value in feature_prev.items():
                         st.write(f"• {key.replace('_', ' ').title()}: {value:.1f}%")
+
+def session_history_page():
+    st.header("📜 Session History & Data Export")
+    st.markdown("View past data collections, trained models, and predictions")
+    
+    if not st.session_state.db_manager:
+        st.warning("⚠️ Database not available. History features are disabled.")
+        return
+    
+    tab1, tab2, tab3, tab4 = st.tabs(["Data Collections", "Trained Models", "Predictions", "Data Export"])
+    
+    with tab1:
+        st.subheader("📊 Recent Data Collections")
+        try:
+            collections = st.session_state.db_manager.get_recent_collections(limit=10)
+            if collections:
+                collections_df = pd.DataFrame(collections)
+                collections_df['collection_date'] = pd.to_datetime(collections_df['collection_date'])
+                collections_df['avg_price'] = collections_df['avg_price'].apply(lambda x: format_currency(x) if pd.notna(x) else 'N/A')
+                collections_df['median_price'] = collections_df['median_price'].apply(lambda x: format_currency(x) if pd.notna(x) else 'N/A')
+                st.dataframe(collections_df, use_container_width=True)
+            else:
+                st.info("No data collections found.")
+        except Exception as e:
+            st.error(f"Error loading collections: {str(e)}")
+    
+    with tab2:
+        st.subheader("🤖 Trained Models History")
+        try:
+            models = st.session_state.db_manager.get_model_history(limit=10)
+            if models:
+                models_df = pd.DataFrame(models)
+                models_df['training_date'] = pd.to_datetime(models_df['training_date'])
+                models_df['mae'] = models_df['mae'].apply(format_currency)
+                models_df['rmse'] = models_df['rmse'].apply(format_currency)
+                st.dataframe(models_df, use_container_width=True)
+                
+                # Model performance comparison chart
+                if len(models_df) > 1:
+                    fig = px.line(models_df, x='training_date', y='r2_score', 
+                                 color='model_name', title='Model Performance Over Time',
+                                 markers=True)
+                    st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("No trained models found.")
+        except Exception as e:
+            st.error(f"Error loading models: {str(e)}")
+    
+    with tab3:
+        st.subheader("🎯 Recent Predictions")
+        try:
+            predictions = st.session_state.db_manager.get_prediction_history(limit=20)
+            if predictions:
+                predictions_df = pd.DataFrame(predictions)
+                predictions_df['prediction_date'] = pd.to_datetime(predictions_df['prediction_date'])
+                predictions_df['predicted_price'] = predictions_df['predicted_price'].apply(format_currency)
+                predictions_df['ensemble_price'] = predictions_df['ensemble_price'].apply(lambda x: format_currency(x) if pd.notna(x) else 'N/A')
+                st.dataframe(predictions_df[['prediction_date', 'model_name', 'predicted_price', 'ensemble_price']], use_container_width=True)
+            else:
+                st.info("No predictions found.")
+        except Exception as e:
+            st.error(f"Error loading predictions: {str(e)}")
+    
+    with tab4:
+        st.subheader("📥 Data Export")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.write("**Export Current Dataset**")
+            if st.session_state.data_loaded and st.session_state.real_estate_data is not None:
+                data = st.session_state.real_estate_data
+                
+                # CSV export - handle NaN values
+                csv_data = data.fillna('').to_csv(index=False)
+                st.download_button(
+                    label="📄 Download as CSV",
+                    data=csv_data,
+                    file_name=f"{st.session_state.selected_city}_real_estate_data.csv",
+                    mime="text/csv"
+                )
+                
+                # JSON export - handle NaN and datetime
+                export_data = data.copy()
+                # Convert datetime columns to strings
+                for col in export_data.select_dtypes(include=['datetime64']).columns:
+                    export_data[col] = export_data[col].astype(str)
+                json_data = export_data.fillna('null').to_json(orient='records', indent=2)
+                st.download_button(
+                    label="📋 Download as JSON",
+                    data=json_data,
+                    file_name=f"{st.session_state.selected_city}_real_estate_data.json",
+                    mime="application/json"
+                )
+                
+                st.success(f"✅ Ready to export {len(data)} records")
+            else:
+                st.info("No data loaded. Please collect data first.")
+        
+        with col2:
+            st.write("**Export from Database**")
+            try:
+                if 'collection_id' in st.session_state and st.session_state.collection_id:
+                    db_data = st.session_state.db_manager.get_all_property_data(
+                        collection_id=st.session_state.collection_id
+                    )
+                    if not db_data.empty:
+                        # Handle NaN values in export
+                        csv_data = db_data.fillna('').to_csv(index=False)
+                        st.download_button(
+                            label="📄 Download Database Data (CSV)",
+                            data=csv_data,
+                            file_name=f"database_export_{st.session_state.collection_id}.csv",
+                            mime="text/csv"
+                        )
+                        st.success(f"✅ {len(db_data)} records from database")
+                    else:
+                        st.info("No data in database for this collection.")
+                else:
+                    st.info("No collection ID available. Collect data first.")
+            except Exception as e:
+                st.error(f"Error exporting from database: {str(e)}")
 
 if __name__ == "__main__":
     main()
