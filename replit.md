@@ -1,10 +1,10 @@
-# Brampton House Price Predictor
+# Canadian House Price Predictor
 
 ## Overview
 
-The Brampton House Price Predictor is a real estate analytics and machine learning application built with Streamlit. It provides AI-powered price predictions for residential properties in Brampton, Ontario, Canada. The system collects real estate data from multiple sources, preprocesses it, trains various ML models (Linear Regression, Random Forest, XGBoost), and provides interactive visualizations for market analysis and price predictions.
+The Canadian House Price Predictor is a real estate analytics and machine learning application built with Streamlit. It provides AI-powered price predictions for residential properties across multiple Canadian cities including Brampton, Toronto, Vancouver, Calgary, Montreal, and Ottawa. The system collects real estate data from multiple sources, preprocesses it, trains various ML models (Linear Regression, Random Forest, XGBoost), and provides interactive visualizations for market analysis and price predictions.
 
-The application features a multi-page interface including data collection, analysis, model training, price prediction, and market dashboard capabilities, all designed to help users understand and predict property values in the Brampton real estate market.
+The application features a multi-page interface including data collection, analysis, model training, price prediction, market dashboard, and neighborhood analysis capabilities, all designed to help users understand and predict property values across Canadian real estate markets with city-specific insights.
 
 ## User Preferences
 
@@ -16,8 +16,9 @@ Preferred communication style: Simple, everyday language.
 
 **Framework: Streamlit**
 - **Rationale**: Chosen for rapid development of data science applications with minimal frontend code
-- **Multi-page Navigation**: Uses Streamlit's selectbox for page routing between Data Collection, Data Analysis, Model Training, Price Prediction, and Market Dashboard
+- **Multi-page Navigation**: Uses Streamlit's selectbox for page routing between Data Collection, Data Analysis, Model Training, Price Prediction, Market Dashboard, and Neighborhood Analysis
 - **Session State Management**: Implements Streamlit session state to persist data, models, and application state across reruns
+- **Multi-City Support**: City selector in sidebar allows switching between Brampton, Toronto, Vancouver, Calgary, Montreal, and Ottawa with automatic session state reset
 - **Wide Layout**: Configured with wide layout to accommodate data tables and complex visualizations
 
 **Visualization Layer: Plotly**
@@ -32,7 +33,8 @@ Preferred communication style: Simple, everyday language.
   - Uses requests and BeautifulSoup for web scraping
   - Supports multiple data sources (CREA DDF API, Realtor.ca)
   - Implements rate limiting and user agent rotation for ethical scraping
-  - Geographically bounded to Brampton with configurable neighborhood targeting
+  - Multi-city support with city-specific neighborhoods, price multipliers, and geographic boundaries
+  - Supported cities: Brampton, Toronto, Vancouver, Calgary, Montreal, Ottawa
 
 - **Data Preprocessing Module** (`data_preprocessor.py`): Transforms raw data for ML consumption
   - Uses scikit-learn's ColumnTransformer for feature engineering
@@ -77,14 +79,26 @@ Preferred communication style: Simple, everyday language.
 
 ### Data Storage
 
+**PostgreSQL Database with City Tracking**
+- **Database Module** (`database.py`): Manages all database operations with NaN-safe conversion utilities
+- **Tables**:
+  - `data_collections`: Stores metadata about data collection runs (id, city, collection_date, num_records, avg_price, median_price, data_source, collection_metadata)
+  - `property_data`: Stores individual property records (id, collection_id, property_id, city, price, bedrooms, bathrooms, square_feet, neighborhood, property_type, status, and 20+ other fields)
+  - `trained_models`: Stores ML model metadata and performance (id, city, model_name, training_date, mae, rmse, r2_score, cv_score, test_size, cv_folds, num_features, feature_names, feature_importance, model_params, is_active)
+  - `predictions`: Stores prediction history (id, model_id, prediction_date, predicted_price, actual_price, input_features)
+- **Multi-City Isolation**: All tables include city column for proper data isolation across different markets
+- **NaN Handling**: Custom utilities (convert_nan_to_none, convert_none_to_nan) ensure safe conversion between pandas and PostgreSQL
+- **Pros**: Persistent data across sessions, supports production scale, enables historical analysis
+- **Cons**: Requires database setup, slightly more complex than in-memory storage
+
 **In-Memory Storage with Session State**
-- **Problem**: Need to persist data and models across Streamlit reruns without external database
-- **Solution**: Streamlit session state for storing DataFrames and trained model objects
-- **Pros**: Simple implementation, no database setup required, fast access
-- **Cons**: Data lost on server restart, not suitable for production scale, no persistence between sessions
+- **Solution**: Streamlit session state for storing DataFrames and trained model objects during active session
+- **Pros**: Fast access during session, no database queries for active data
+- **Cons**: Data lost on server restart, requires database sync for persistence
 
 **File-Based Configuration**
 - Environment variables for API keys (CREA_API_KEY, REALTOR_CA_KEY)
+- PostgreSQL connection via DATABASE_URL environment variable
 - Supports local data loading through file paths
 
 ## External Dependencies
@@ -118,6 +132,11 @@ Preferred communication style: Simple, everyday language.
 **Geographic Data**
 - Brampton geographic boundaries: Hardcoded bounding box (lat: 43.6315-43.7315, long: -79.8019--79.6319)
 - Neighborhood data: Predefined list of 11 Brampton neighborhoods (Downtown Brampton, Bramalea, Heart Lake, etc.)
+- Toronto: Price multiplier 1.2×, 12 neighborhoods
+- Vancouver: Price multiplier 1.5×, 10 neighborhoods
+- Calgary: Price multiplier 0.75×, 10 neighborhoods
+- Montreal: Price multiplier 0.65×, 10 neighborhoods
+- Ottawa: Price multiplier 0.80×, 9 neighborhoods
 
 ### Service Integration Patterns
 
