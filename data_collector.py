@@ -11,10 +11,72 @@ from typing import Optional, Dict, List
 
 class BramptonRealEstateCollector:
     """
-    Collects real estate data from various sources for Brampton, Ontario
+    Collects real estate data from various sources for multiple Canadian cities
     """
     
-    def __init__(self):
+    # City configurations
+    CITY_CONFIGS = {
+        'Brampton': {
+            'province': 'Ontario',
+            'bounds': {'north': 43.7315, 'south': 43.6315, 'east': -79.6319, 'west': -79.8019},
+            'neighborhoods': [
+                "Downtown Brampton", "Bramalea", "Heart Lake", "Springdale",
+                "Queen Street Corridor", "Northwood Park", "Fletcher's Creek",
+                "Sandalwood", "Castlemore", "Creditview", "Snelgrove"
+            ],
+            'base_price_multiplier': 1.0
+        },
+        'Toronto': {
+            'province': 'Ontario',
+            'bounds': {'north': 43.8554, 'south': 43.5810, 'east': -79.1168, 'west': -79.6391},
+            'neighborhoods': [
+                "Downtown", "North York", "Scarborough", "Etobicoke", "York",
+                "East York", "The Beaches", "High Park", "Yorkville", "Liberty Village"
+            ],
+            'base_price_multiplier': 1.6
+        },
+        'Mississauga': {
+            'province': 'Ontario',
+            'bounds': {'north': 43.6532, 'south': 43.5097, 'east': -79.5204, 'west': -79.7429},
+            'neighborhoods': [
+                "Port Credit", "Streetsville", "Cooksville", "Lorne Park",
+                "Erin Mills", "Meadowvale", "Malton", "Clarkson", "Creditview"
+            ],
+            'base_price_multiplier': 1.1
+        },
+        'Ottawa': {
+            'province': 'Ontario',
+            'bounds': {'north': 45.5375, 'south': 45.2501, 'east': -75.4763, 'west': -76.3553},
+            'neighborhoods': [
+                "Downtown", "The Glebe", "Westboro", "Kanata", "Barrhaven",
+                "Orleans", "Centretown", "Nepean", "Vanier", "Rockcliffe Park"
+            ],
+            'base_price_multiplier': 0.85
+        },
+        'Calgary': {
+            'province': 'Alberta',
+            'bounds': {'north': 51.2113, 'south': 50.8429, 'east': -113.8568, 'west': -114.3136},
+            'neighborhoods': [
+                "Downtown", "Beltline", "Kensington", "Inglewood", "Mission",
+                "Mount Royal", "Bridgeland", "Forest Lawn", "Altadore", "Marda Loop"
+            ],
+            'base_price_multiplier': 0.75
+        },
+        'Vancouver': {
+            'province': 'British Columbia',
+            'bounds': {'north': 49.3237, 'south': 49.1986, 'east': -123.0238, 'west': -123.2249},
+            'neighborhoods': [
+                "Downtown", "Yaletown", "Kitsilano", "West End", "Gastown",
+                "Coal Harbour", "Mount Pleasant", "Commercial Drive", "Kerrisdale", "Dunbar"
+            ],
+            'base_price_multiplier': 1.8
+        }
+    }
+    
+    def __init__(self, city: str = 'Brampton'):
+        self.city = city
+        self.city_config = self.CITY_CONFIGS.get(city, self.CITY_CONFIGS['Brampton'])
+        
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
@@ -24,20 +86,18 @@ class BramptonRealEstateCollector:
         self.crea_api_key = os.getenv("CREA_API_KEY", "demo_key")
         self.realtor_ca_key = os.getenv("REALTOR_CA_KEY", "demo_key")
         
-        # Brampton-specific parameters
-        self.brampton_bounds = {
-            'north': 43.7315,
-            'south': 43.6315,
-            'east': -79.6319,
-            'west': -79.8019
-        }
-        
-        # Common neighborhoods in Brampton
-        self.neighborhoods = [
-            "Downtown Brampton", "Bramalea", "Heart Lake", "Springdale",
-            "Queen Street Corridor", "Northwood Park", "Fletcher's Creek",
-            "Sandalwood", "Castlemore", "Creditview", "Snelgrove"
-        ]
+        # City-specific parameters
+        self.bounds = self.city_config['bounds']
+        self.neighborhoods = self.city_config['neighborhoods']
+        self.province = self.city_config['province']
+        self.base_price_multiplier = self.city_config['base_price_multiplier']
+    
+    @classmethod
+    def get_available_cities(cls):
+        """
+        Get list of available cities
+        """
+        return list(cls.CITY_CONFIGS.keys())
 
     def collect_data(self, max_listings: int = 200, include_sold: bool = True, max_age_days: int = 90) -> Optional[pd.DataFrame]:
         """
@@ -63,8 +123,8 @@ class BramptonRealEstateCollector:
             print(f"Realtor.ca collection failed: {e}")
         
         try:
-            # Source 3: Generate realistic sample data based on Brampton market
-            sample_data = self._generate_brampton_sample_data(max_listings)
+            # Source 3: Generate realistic sample data based on city market
+            sample_data = self._generate_city_sample_data(max_listings)
             if sample_data is not None and len(sample_data) > 0:
                 all_data.append(sample_data)
         except Exception as e:
@@ -95,8 +155,8 @@ class BramptonRealEstateCollector:
             
             params = {
                 'api_key': self.crea_api_key,
-                'city': 'Brampton',
-                'province': 'ON',
+                'city': self.city,
+                'province': self.province,
                 'limit': max_listings,
                 'status': 'Active,Sold' if include_sold else 'Active',
                 'days_since': max_age_days
@@ -125,13 +185,13 @@ class BramptonRealEstateCollector:
             
             params = {
                 'api_key': self.realtor_ca_key,
-                'city': 'Brampton',
-                'province': 'Ontario',
+                'city': self.city,
+                'province': self.province,
                 'limit': max_listings,
-                'north': self.brampton_bounds['north'],
-                'south': self.brampton_bounds['south'],
-                'east': self.brampton_bounds['east'],
-                'west': self.brampton_bounds['west']
+                'north': self.bounds['north'],
+                'south': self.bounds['south'],
+                'east': self.bounds['east'],
+                'west': self.bounds['west']
             }
             
             response = self.session.get(url, params=params, timeout=30)
@@ -147,35 +207,35 @@ class BramptonRealEstateCollector:
             print(f"Error collecting from Realtor.ca API: {e}")
             return None
 
-    def _generate_brampton_sample_data(self, num_records: int) -> pd.DataFrame:
+    def _generate_city_sample_data(self, num_records: int) -> pd.DataFrame:
         """
-        Generate realistic sample data based on Brampton real estate market characteristics
+        Generate realistic sample data based on city-specific real estate market characteristics
         """
         random.seed(42)  # For reproducible results
         
         data = []
         
         for i in range(num_records):
-            # Property type distribution (based on Brampton demographics)
+            # Property type distribution (based on city demographics)
             property_types = ['Detached', 'Semi-Detached', 'Townhouse', 'Condo']
             property_weights = [0.45, 0.25, 0.20, 0.10]
             property_type = random.choices(property_types, weights=property_weights)[0]
             
-            # Base price ranges by property type
+            # Base price ranges by property type (adjusted by city multiplier)
             if property_type == 'Detached':
-                base_price = random.uniform(700000, 1500000)
+                base_price = random.uniform(700000, 1500000) * self.base_price_multiplier
                 base_sqft = random.uniform(1800, 3500)
                 bedrooms = random.choices([3, 4, 5], weights=[0.3, 0.5, 0.2])[0]
             elif property_type == 'Semi-Detached':
-                base_price = random.uniform(600000, 1100000)
+                base_price = random.uniform(600000, 1100000) * self.base_price_multiplier
                 base_sqft = random.uniform(1400, 2500)
                 bedrooms = random.choices([2, 3, 4], weights=[0.2, 0.6, 0.2])[0]
             elif property_type == 'Townhouse':
-                base_price = random.uniform(550000, 900000)
+                base_price = random.uniform(550000, 900000) * self.base_price_multiplier
                 base_sqft = random.uniform(1200, 2200)
                 bedrooms = random.choices([2, 3, 4], weights=[0.3, 0.5, 0.2])[0]
             else:  # Condo
-                base_price = random.uniform(400000, 700000)
+                base_price = random.uniform(400000, 700000) * self.base_price_multiplier
                 base_sqft = random.uniform(600, 1400)
                 bedrooms = random.choices([1, 2, 3], weights=[0.3, 0.5, 0.2])[0]
             
@@ -239,8 +299,12 @@ class BramptonRealEstateCollector:
             # Status
             status = 'Active' if random.random() > 0.3 else 'Sold'
             
+            # City prefix for property_id
+            city_prefix = self.city[:3].upper()
+            
             record = {
-                'property_id': f"BRA{i:06d}",
+                'property_id': f"{city_prefix}{i:06d}",
+                'city': self.city,
                 'price': round(price, -3),  # Round to nearest thousand
                 'bedrooms': bedrooms,
                 'bathrooms': bathrooms,
@@ -259,8 +323,8 @@ class BramptonRealEstateCollector:
                 'date_listed': date_listed.strftime('%Y-%m-%d'),
                 'days_on_market': days_on_market,
                 'status': status,
-                'latitude': self.brampton_bounds['south'] + random.random() * (self.brampton_bounds['north'] - self.brampton_bounds['south']),
-                'longitude': self.brampton_bounds['west'] + random.random() * (self.brampton_bounds['east'] - self.brampton_bounds['west'])
+                'latitude': self.bounds['south'] + random.random() * (self.bounds['north'] - self.bounds['south']),
+                'longitude': self.bounds['west'] + random.random() * (self.bounds['east'] - self.bounds['west'])
             }
             
             data.append(record)

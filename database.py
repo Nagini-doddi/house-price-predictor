@@ -37,6 +37,7 @@ class DataCollection(Base):
     __tablename__ = 'data_collections'
     
     id = Column(Integer, primary_key=True)
+    city = Column(String(100))
     collection_date = Column(DateTime, default=datetime.utcnow)
     num_records = Column(Integer)
     avg_price = Column(Float)
@@ -48,6 +49,7 @@ class TrainedModel(Base):
     __tablename__ = 'trained_models'
     
     id = Column(Integer, primary_key=True)
+    city = Column(String(100))
     model_name = Column(String(100))
     training_date = Column(DateTime, default=datetime.utcnow)
     mae = Column(Float)
@@ -79,6 +81,7 @@ class PropertyData(Base):
     id = Column(Integer, primary_key=True)
     collection_id = Column(Integer)
     property_id = Column(String(100))
+    city = Column(String(100))
     price = Column(Float)
     bedrooms = Column(Integer)
     bathrooms = Column(Float)
@@ -112,11 +115,16 @@ class DatabaseManager:
         """Initialize database tables"""
         Base.metadata.create_all(self.engine)
         
-    def save_data_collection(self, data: pd.DataFrame, source: str = "sample") -> int:
+    def save_data_collection(self, data: pd.DataFrame, source: str = "sample", city: str = None) -> int:
         """Save a data collection run"""
         session = self.Session()
         try:
+            # Extract city from data if not provided
+            if city is None and 'city' in data.columns:
+                city = data['city'].iloc[0] if len(data) > 0 else None
+            
             collection = DataCollection(
+                city=city,
                 num_records=len(data),
                 avg_price=float(data['price'].mean()) if 'price' in data.columns else None,
                 median_price=float(data['price'].median()) if 'price' in data.columns else None,
@@ -135,6 +143,7 @@ class DatabaseManager:
                 property_data = PropertyData(
                     collection_id=collection_id,
                     property_id=row.get('property_id'),
+                    city=row.get('city'),
                     price=safe_float(row.get('price'), 0),
                     bedrooms=safe_int(row.get('bedrooms'), 0),
                     bathrooms=safe_float(row.get('bathrooms'), 0),
@@ -165,7 +174,7 @@ class DatabaseManager:
         finally:
             session.close()
     
-    def save_trained_model(self, model_name: str, model_info: Dict, training_params: Dict) -> int:
+    def save_trained_model(self, model_name: str, model_info: Dict, training_params: Dict, city: str = None) -> int:
         """Save a trained model's metadata and performance"""
         session = self.Session()
         try:
@@ -180,6 +189,7 @@ class DatabaseManager:
                 }
             
             trained_model = TrainedModel(
+                city=city,
                 model_name=model_name,
                 mae=float(metrics['mae']),
                 rmse=float(metrics['rmse']),

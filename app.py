@@ -41,8 +41,31 @@ if 'trained_models' not in st.session_state:
     st.session_state.trained_models = {}
 
 def main():
-    st.title("🏠 Brampton House Price Predictor")
-    st.markdown("AI/ML Real Estate Price Prediction with Real-time Brampton Data")
+    # Sidebar for city selection
+    st.sidebar.title("🏙️ City Selection")
+    available_cities = BramptonRealEstateCollector.get_available_cities()
+    
+    # Initialize selected city in session state
+    if 'selected_city' not in st.session_state:
+        st.session_state.selected_city = 'Brampton'
+    
+    selected_city = st.sidebar.selectbox(
+        "Select City:",
+        available_cities,
+        index=available_cities.index(st.session_state.selected_city) if st.session_state.selected_city in available_cities else 0
+    )
+    
+    # Update session state if city changed
+    if selected_city != st.session_state.selected_city:
+        st.session_state.selected_city = selected_city
+        st.session_state.data_loaded = False
+        st.session_state.models_trained = False
+        st.session_state.real_estate_data = None
+        st.session_state.trained_models = {}
+        st.rerun()
+    
+    st.title(f"🏠 {selected_city} House Price Predictor")
+    st.markdown(f"AI/ML Real Estate Price Prediction with Real-time {selected_city} Data")
     
     # Sidebar for navigation
     st.sidebar.title("Navigation")
@@ -65,8 +88,9 @@ def main():
         dashboard_page()
 
 def data_collection_page():
+    selected_city = st.session_state.selected_city
     st.header("📊 Real Estate Data Collection")
-    st.markdown("Collect real-time house pricing data from Brampton, Ontario")
+    st.markdown(f"Collect real-time house pricing data from {selected_city}")
     
     col1, col2 = st.columns(2)
     
@@ -84,9 +108,9 @@ def data_collection_page():
         data_age_days = st.number_input("Data age limit (days)", min_value=1, max_value=365, value=90)
     
     if st.button("🔄 Collect Fresh Data", type="primary"):
-        with st.spinner("Collecting real estate data from Brampton..."):
+        with st.spinner(f"Collecting real estate data from {selected_city}..."):
             try:
-                collector = BramptonRealEstateCollector()
+                collector = BramptonRealEstateCollector(city=selected_city)
                 data = collector.collect_data(
                     max_listings=max_listings,
                     include_sold=include_sold,
@@ -100,7 +124,9 @@ def data_collection_page():
                     # Save to database
                     if st.session_state.db_manager:
                         try:
-                            collection_id = st.session_state.db_manager.save_data_collection(data, "Brampton Sample")
+                            collection_id = st.session_state.db_manager.save_data_collection(
+                                data, f"{selected_city} Data", city=selected_city
+                            )
                             st.session_state.collection_id = collection_id
                         except Exception as e:
                             print(f"Error saving to database: {e}")
@@ -255,7 +281,7 @@ def model_training_page():
                         }
                         for model_name, model_info in results.items():
                             st.session_state.db_manager.save_trained_model(
-                                model_name, model_info, training_params
+                                model_name, model_info, training_params, city=st.session_state.selected_city
                             )
                     except Exception as e:
                         print(f"Error saving models to database: {e}")
