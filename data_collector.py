@@ -379,8 +379,9 @@ class BramptonRealEstateCollector:
         
         # Remove invalid prices
         if 'price' in data.columns:
-            data = data[data['price'] > 0]
-            data = data[data['price'] < 10000000]  # Remove extreme outliers
+            # Filter invalid prices and ensure DataFrame type
+            valid_price_mask = (data['price'] > 0) & (data['price'] < 10000000)
+            data = data[valid_price_mask].reset_index(drop=True)
         
         # Ensure numeric columns are properly typed
         numeric_columns = ['price', 'bedrooms', 'bathrooms', 'square_feet', 'property_age', 'garage_spaces', 'lot_size', 'days_on_market']

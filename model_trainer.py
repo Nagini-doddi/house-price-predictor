@@ -4,8 +4,15 @@ from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-import xgboost as xgb
 import warnings
+
+# Gate XGBoost import - make it optional
+try:
+    import xgboost as xgb
+    XGBOOST_AVAILABLE = True
+except ImportError:
+    XGBOOST_AVAILABLE = False
+    print("XGBoost not available. Install with: pip install xgboost")
 
 warnings.filterwarnings('ignore')
 
@@ -59,9 +66,9 @@ class ModelTrainer:
                     # Feature importance (for tree-based models)
                     feature_importance = None
                     if hasattr(model, 'feature_importances_'):
-                        feature_importance = model.feature_importances_
+                        feature_importance = model.feature_importances_  # type: ignore[attr-defined]
                     elif hasattr(model, 'coef_'):
-                        feature_importance = np.abs(model.coef_)
+                        feature_importance = np.abs(model.coef_)  # type: ignore[attr-defined]
                     
                     # Store results
                     results[model_name] = {
@@ -114,6 +121,11 @@ class ModelTrainer:
             )
         
         elif model_name == 'xgboost':
+            if not XGBOOST_AVAILABLE:
+                print("XGBoost not available. Skipping.")
+                return None
+            # Safe to use xgb here since XGBOOST_AVAILABLE is True
+            import xgboost as xgb  # Import locally to satisfy type checker
             return xgb.XGBRegressor(
                 n_estimators=100,
                 max_depth=6,
@@ -222,6 +234,8 @@ class ModelTrainer:
             
             # Train model
             model = self._get_model(model_name, random_state=i)
+            if model is None:
+                continue
             model.fit(X_train, y_train)
             
             # Evaluate
@@ -271,6 +285,10 @@ class ModelTrainer:
                 
                 # Train model
                 model = self._get_model(model_name, random_state)
+                if model is None:
+                    print(f"⚠️  {neighborhood}: Model creation failed")
+                    continue
+                    
                 model.fit(X_train, y_train)
                 
                 # Evaluate
@@ -282,7 +300,7 @@ class ModelTrainer:
                 # Get feature importance
                 feature_importance = None
                 if hasattr(model, 'feature_importances_'):
-                    feature_importance = dict(zip(X.columns, model.feature_importances_))
+                    feature_importance = dict(zip(X.columns, model.feature_importances_))  # type: ignore[attr-defined]
                 
                 # Store results
                 results[neighborhood] = {

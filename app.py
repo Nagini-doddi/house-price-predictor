@@ -146,7 +146,7 @@ def data_collection_page():
                         median_price = data['price'].median()
                         st.metric("Median Price", format_currency(median_price))
                     with col4:
-                        unique_neighborhoods = data['neighborhood'].nunique() if 'neighborhood' in data.columns else 0
+                        unique_neighborhoods = int(data['neighborhood'].nunique()) if 'neighborhood' in data.columns else 0
                         st.metric("Neighborhoods", unique_neighborhoods)
                     
                     # Show sample data
@@ -454,8 +454,8 @@ def prediction_page():
                 st.info(f"💰 **Price Range:** {format_currency(min_price)} - {format_currency(max_price)}")
                 
                 # Confidence metrics
-                price_std = np.std(list(predictions.values()))
-                confidence = max(0, 100 - (price_std / ensemble_price * 100))
+                price_std = float(np.std(list(predictions.values())))
+                confidence = max(0.0, 100 - (price_std / ensemble_price * 100))
                 st.metric("🎯 Prediction Confidence", f"{confidence:.1f}%")
                 
         except Exception as e:

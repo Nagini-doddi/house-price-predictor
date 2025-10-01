@@ -106,7 +106,9 @@ class DatabaseManager:
     def __init__(self):
         self.database_url = os.getenv('DATABASE_URL')
         if not self.database_url:
-            raise ValueError("DATABASE_URL environment variable not set")
+            # Fallback to SQLite if DATABASE_URL not set
+            self.database_url = 'sqlite:///app.db'
+            print("DATABASE_URL not found, using SQLite fallback: app.db")
         
         self.engine = create_engine(self.database_url)
         self.Session = sessionmaker(bind=self.engine)
@@ -115,7 +117,7 @@ class DatabaseManager:
         """Initialize database tables"""
         Base.metadata.create_all(self.engine)
         
-    def save_data_collection(self, data: pd.DataFrame, source: str = "sample", city: str = None) -> int:
+    def save_data_collection(self, data: pd.DataFrame, source: str = "sample", city: Optional[str] = None) -> Optional[int]:
         """Save a data collection run"""
         session = self.Session()
         try:
@@ -124,7 +126,7 @@ class DatabaseManager:
                 city = data['city'].iloc[0] if len(data) > 0 else None
             
             collection = DataCollection(
-                city=city,
+                city=city if city is not None else "",
                 num_records=len(data),
                 avg_price=float(data['price'].mean()) if 'price' in data.columns else None,
                 median_price=float(data['price'].median()) if 'price' in data.columns else None,
@@ -140,10 +142,16 @@ class DatabaseManager:
             
             # Save individual properties
             for _, row in data.iterrows():
+                # Extract boolean values safely with explicit type handling
+                def safe_bool(val):
+                    if pd.isna(val):
+                        return False
+                    return bool(val)
+                
                 property_data = PropertyData(
                     collection_id=collection_id,
-                    property_id=row.get('property_id'),
-                    city=row.get('city'),
+                    property_id=str(row.get('property_id', '')),
+                    city=str(row.get('city', '')),
                     price=safe_float(row.get('price'), 0),
                     bedrooms=safe_int(row.get('bedrooms'), 0),
                     bathrooms=safe_float(row.get('bathrooms'), 0),
@@ -151,22 +159,24 @@ class DatabaseManager:
                     property_age=safe_int(row.get('property_age'), 0),
                     garage_spaces=safe_int(row.get('garage_spaces'), 0),
                     lot_size=safe_int(row.get('lot_size')),
-                    neighborhood=row.get('neighborhood'),
-                    property_type=row.get('property_type'),
-                    has_basement=bool(row.get('has_basement', False)) if not pd.isna(row.get('has_basement')) else False,
-                    has_pool=bool(row.get('has_pool', False)) if not pd.isna(row.get('has_pool')) else False,
-                    has_fireplace=bool(row.get('has_fireplace', False)) if not pd.isna(row.get('has_fireplace')) else False,
-                    has_ac=bool(row.get('has_ac', False)) if not pd.isna(row.get('has_ac')) else False,
-                    recently_renovated=bool(row.get('recently_renovated', False)) if not pd.isna(row.get('recently_renovated')) else False,
-                    waterfront=bool(row.get('waterfront', False)) if not pd.isna(row.get('waterfront')) else False,
-                    date_listed=row.get('date_listed'),
+                    neighborhood=str(row.get('neighborhood', '')),
+                    property_type=str(row.get('property_type', '')),
+                    has_basement=safe_bool(row.get('has_basement', False)),
+                    has_pool=safe_bool(row.get('has_pool', False)),
+                    has_fireplace=safe_bool(row.get('has_fireplace', False)),
+                    has_ac=safe_bool(row.get('has_ac', False)),
+                    recently_renovated=safe_bool(row.get('recently_renovated', False)),
+                    waterfront=safe_bool(row.get('waterfront', False)),
+                    date_listed=str(row.get('date_listed', '')),
                     days_on_market=safe_int(row.get('days_on_market')),
-                    status=row.get('status')
+                    status=str(row.get('status', ''))
                 )
                 session.add(property_data)
             
             session.commit()
-            return collection_id
+            # Return the ID value (safely handle SQLAlchemy Column type)
+            result_id: int = collection_id  # type: ignore[assignment]
+            return result_id
         except Exception as e:
             session.rollback()
             print(f"Error saving data collection: {e}")
@@ -174,7 +184,7 @@ class DatabaseManager:
         finally:
             session.close()
     
-    def save_trained_model(self, model_name: str, model_info: Dict, training_params: Dict, city: str = None) -> int:
+    def save_trained_model(self, model_name: str, model_info: Dict, training_params: Dict, city: Optional[str] = None) -> Optional[int]:
         """Save a trained model's metadata and performance"""
         session = self.Session()
         try:
@@ -189,7 +199,7 @@ class DatabaseManager:
                 }
             
             trained_model = TrainedModel(
-                city=city,
+                city=city if city is not None else "",
                 model_name=model_name,
                 mae=float(metrics['mae']),
                 rmse=float(metrics['rmse']),
@@ -204,8 +214,9 @@ class DatabaseManager:
             )
             session.add(trained_model)
             session.commit()
-            model_id = trained_model.id
-            return model_id
+            # Return the ID value (safely handle SQLAlchemy Column type)
+            result_id: int = trained_model.id  # type: ignore[assignment]
+            return result_id
         except Exception as e:
             session.rollback()
             print(f"Error saving trained model: {e}")
@@ -214,7 +225,7 @@ class DatabaseManager:
             session.close()
     
     def save_prediction(self, model_name: str, predicted_price: float, input_features: Dict, 
-                       ensemble_price: float = None, model_id: int = None) -> int:
+                       ensemble_price: Optional[float] = None, model_id: Optional[int] = None) -> Optional[int]:
         """Save a prediction"""
         session = self.Session()
         try:
@@ -227,8 +238,9 @@ class DatabaseManager:
             )
             session.add(prediction)
             session.commit()
-            prediction_id = prediction.id
-            return prediction_id
+            # Return the ID value (safely handle SQLAlchemy Column type)
+            result_id: int = prediction.id  # type: ignore[assignment]
+            return result_id
         except Exception as e:
             session.rollback()
             print(f"Error saving prediction: {e}")
@@ -255,7 +267,7 @@ class DatabaseManager:
         finally:
             session.close()
     
-    def get_model_history(self, model_name: str = None, limit: int = 10) -> List[Dict]:
+    def get_model_history(self, model_name: Optional[str] = None, limit: int = 10) -> List[Dict]:
         """Get model training history"""
         session = self.Session()
         try:
@@ -296,7 +308,7 @@ class DatabaseManager:
         finally:
             session.close()
     
-    def get_all_property_data(self, collection_id: int = None) -> pd.DataFrame:
+    def get_all_property_data(self, collection_id: Optional[int] = None) -> pd.DataFrame:
         """Get all stored property data"""
         session = self.Session()
         try:
